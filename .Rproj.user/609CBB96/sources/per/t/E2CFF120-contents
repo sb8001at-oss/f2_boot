@@ -1,0 +1,94 @@
+library(tidyverse)
+library(rms)
+library(readxl)
+library(e1071)
+library(bslib)
+library(showtext)
+
+font_paths("./")
+font_add("noto", "NotoSansJP-VariableFont_wght.ttf")
+showtext_auto()
+
+
+# shinyliveでダウンロードを新しいウィンドウから行わせるための関数
+# https://shiny.posit.co/r/components/inputs/download-button/
+downloadButton <- function(...) {
+  tag <- shiny::downloadButton(...)
+  tag$attribs$download <- NULL
+  tag
+}
+
+default_data <- read_excel("./www/dissolution_example.xlsx") |> pivot_longer(3:8)
+
+colnames(default_data) <- c("exp", "tablets", "time", "value")
+
+default_data$time <- as.numeric(default_data$time)
+
+# アップロードした結果
+dissolution_table_default <- 
+  default_data |> 
+  pivot_wider(names_from = time, values_from = value)
+
+# 平均値と標準偏差の表
+dissolution_mean_table_default <- 
+  default_data |> 
+  group_by(time, tablets) |> 
+  summarise(m = mean(value), s = sd(value), cv = sd(value) / mean(value) * 100) |> 
+  rename("平均値" = m, "標準偏差" = s, "CV" = cv)
+
+# 15分以上の平均溶出率が85％以上かどうか判定する
+dis15_decision_default <-
+  (dissolution_mean_table_default |> 
+     filter(time >= 15) |> 
+     _[1:2, 3] > 85) |> 
+  sum() == 2
+
+# SDが8%以上かどうか評価する
+dis_CV_decision_default <- 
+  dissolution_mean_table_default$CV |> max() < 8
+
+default_dis_ <- list(dissolution_table_default, dissolution_mean_table_default, dis15_decision_default, dis_CV_decision_default)
+
+# f2関数計算のための関数
+f2_data <- function(x, y, ntime){
+  50 * log10(100/(1 + (sum((x-y)^2))/length(ntime))^0.5)
+}
+
+
+# ブートストラップ法でf2を求めるための関数
+calc_f2_boot <- function(data, n_repeat = 10000, n_dissolution = 12){
+  set.seed(0)
+  
+  data$exp <- NULL
+  
+  # map関数で用いる関数群
+  ## ブートストラップ法のサンプリングを行うための関数
+  sample_dis <- function(x){replicate(n_repeat, sample(unlist(x), size = n_dissolution, replace = TRUE))}
+  ## 差の二乗を計算するための関数
+  square_dif <- function(x, y){(x - y)^2}
+  ## 差の二乗和からf2を計算するための関数
+  f2 <- function(x, ntime){50 * log10(100/(1 + (x)/length(ntime))^0.5)}
+  
+  v_tablets <- data$tablets |> factor() |> levels()
+  v_time <- data$time |> unique()
+  
+  data |> 
+    group_by(tablets, time) |> # 錠剤のタイプと時間でグループ化
+    nest() |> # ネストする
+    mutate( # sample_dis関数でデータをランダムに復元抽出する
+      bootsample = map(data, sample_dis)
+    ) |> 
+    select(tablets, time, bootsample) |> # dissolutionはいらないので取り除く
+    mutate(
+      mean_dis = map(bootsample, colMeans) # 復元抽出したものの平均値を計算する
+    ) |> 
+    select(tablets, time, mean_dis) |> # bootsampleはいらないので取り除く
+    pivot_wider(names_from = tablets, values_from = mean_dis) |>  # 横持ちにして，錠剤ごとのデータを横並びに帰る
+    mutate(sq_dif = map2(ref, test, square_dif)) |> # 錠剤，時間ごとに差の二乗を計算する
+    ungroup() |> # グループ化を解除
+    _$sq_dif |> # 差の二乗を取り出す（要素の数が時点数，要素が繰り返しn_repeatの長さのリストになっている）
+    as.data.frame() |> 
+    rowSums() |> # 時点ごとの差の二乗を足し合わせ，差の二乗和を計算する
+    f2(ntime = v_time |> length()) # 差の二乗和からf2関数の計算を行う（n_repeatの長さのベクターが返り値）
+}
+

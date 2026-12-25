@@ -179,7 +179,7 @@ function(input, output, session) {
       output$boot_median <- renderText(medianboot |> round(2)) 
       output$BCa_confint <- renderText(paste(BCa_conf_int[1] |> round(2), "～", BCa_conf_int[2] |> round(2))) 
       output$confint <- renderText({paste(ci[1] |> round(2), "～", ci[2] |> round(2))}) 
-      output$similarity <- renderText(ifelse(BCa_list[[1]][[1]] >= 46 & medianboot > 50, "類似性：適", "類似性：不適"))
+      output$similarity <- renderText(ifelse(BCa_list[[1]][[1]] >= 46 & medianboot >= 50, "類似性：適", "類似性：不適"))
       output$p_boot <- renderPlot(p_boot_result)
       
       output$BCa_z0 <- renderText(BCa_list[[2]])

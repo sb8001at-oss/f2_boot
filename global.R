@@ -51,10 +51,10 @@ dis15_decision_default <-
   sum() == 2
 
 # SDが8%以上かどうか評価する
-dis_CV_decision_default <- 
-  dissolution_mean_table_default$CV |> max() < 8
+dis_SD_decision_default <- 
+  dissolution_mean_table_default$`標準偏差` |> max() < 8
 
-default_dis_ <- list(dissolution_table_default, dissolution_mean_table_default, dis15_decision_default, dis_CV_decision_default)
+default_dis_ <- list(dissolution_table_default, dissolution_mean_table_default, dis15_decision_default, dis_SD_decision_default)
 
 # f2関数計算のための関数
 f2_data <- function(x, y){
